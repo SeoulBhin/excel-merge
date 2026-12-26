@@ -2,6 +2,7 @@ import { show, type Kind, type Match, type Plan, type PlanColumn, type Table } f
 import { assign } from './plan-edit';
 
 export const KINDS: Record<Kind, string> = { text: '글자', number: '숫자', date: '날짜', phone: '전화번호' };
+export const ORDERS = { ymd: '연/월/일', mdy: '월/일/연', dmy: '일/월/연' };
 const WHY: Partial<Record<Match, string>> = { synonym: '뜻이 같은 이름', similar: '비슷한 이름', shape: '값 모양이 같음' };
 
 interface Props {
@@ -43,6 +44,13 @@ export function Columns({ tables, plan, busy, recipes, recipe, onRecipe, onChang
                   <select value={c.kind} aria-label={`${c.name} 종류`} onChange={(e) => patch(c.id, { kind: e.target.value as Kind })}>
                     {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
+                  {c.kind === 'date' && c.dateOrder && (
+                    <small>
+                      {c.dateOrder.short && <>26.12.01은 {ORDERS[c.dateOrder.short]}로<br /></>}
+                      {c.dateOrder.long && <>3/4/2026은 {ORDERS[c.dateOrder.long]}로<br /></>}
+                      읽어요 <button className="plain" onClick={() => patch(c.id, { dateOrder: undefined })}>해제</button>
+                    </small>
+                  )}
                 </td>
                 {tables.map((t) => {
                   const s = c.sources.find((x) => x.table === t.id);

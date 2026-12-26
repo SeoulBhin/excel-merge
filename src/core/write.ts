@@ -4,7 +4,7 @@ import type { Cell, MergeResult, Origin } from './types';
 
 function toExcel(c: Cell, money: boolean): XLSX.CellObject | null {
   if (c === null) return null;
-  if (typeof c === 'number') return { t: 'n', v: c, z: money && Number.isInteger(c) ? '#,##0' : 'General' };
+  if (typeof c === 'number') return { t: 'n', v: c, z: Number.isInteger(c) ? (money ? '#,##0' : '0') : 'General' };
   if (typeof c === 'boolean') return { t: 'b', v: c };
   if (!isDate(c)) return { t: 's', v: c };
   const [day, time = ''] = c.date.split(' ');
@@ -30,6 +30,9 @@ const where = (o: Origin) => `${o.file}${o.sheet ? ` [${o.sheet}]` : ''} ${o.row
 
 /** 결과·확인할 목록·변경 로그 시트가 든 엑셀 파일을 만든다. */
 export function writeResult(r: MergeResult): Uint8Array {
+  for (const x of [...r.rows, ...r.review])
+    if (x.cells.some((c) => typeof c === 'string' && c.length > 32767))
+      throw new Error(`${where(x.origin)}에 엑셀 한 칸에 들어갈 수 없는 긴 글이 있어요(32,767자까지). 그 칸을 줄이거나 행을 빼 주세요.`);
   const names = r.columns.map((c) => c.name);
   const numeric = r.columns.flatMap((c, i) => (c.kind === 'number' ? [i] : []));
   const wb = XLSX.utils.book_new();

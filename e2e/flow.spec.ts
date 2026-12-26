@@ -36,6 +36,8 @@ test('예시: 넣기 → 맞추기 → 정리 → 확인 → 받기, 밖으로 �
   await page.getByLabel('주문일: 연도가 두 자리라 순서를 알 수 없음 읽는 순서').selectOption('ymd');
   await expect.poll(count).toBeLessThan(before - 2);
 
+  await page.getByRole('button', { name: '방금 한 일 되돌리기' }).click();
+  await expect.poll(count).toBe(before - 2);
   await page.getByRole('button', { name: '받기' }).last().click();
   await page.getByLabel('레시피 이름').fill('월별 주문');
   await page.getByRole('button', { name: '이 브라우저에 저장' }).click();

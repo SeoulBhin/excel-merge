@@ -14,6 +14,8 @@ export interface Sheet {
   hidden: boolean;
   rows: { row: number; cells: Cell[] }[];
   notes: string[];
+  /** 가로로 병합된 칸이 있는 줄 번호. 두 줄짜리 열 이름을 알아보는 데 쓴다 */
+  mergedRows: number[];
 }
 
 export interface TableRow { row: number; cells: Cell[] }
@@ -28,6 +30,8 @@ export interface Table {
   headers: string[];
   rows: TableRow[];
   notes: string[];
+  /** 열 이름 줄이나 단위를 잘못 짚었을 수 있어 사람이 봐야 하면 true */
+  uncertain: boolean;
 }
 
 export type Match = 'recipe' | 'same' | 'synonym' | 'similar' | 'shape' | 'manual';
@@ -81,8 +85,11 @@ export interface ReviewRow extends OutRow {
 
 export interface DuplicateRow { row: OutRow; sameAs: Origin }
 
-/** 사람이 확인할 행에 내린 결정. edits 는 최종 열 번호 → 새 값 */
-export interface Decision { action: 'keep' | 'drop' | 'edit'; edits?: Record<number, string> }
+/**
+ * 사람이 확인할 행에 내린 결정. edits 는 최종 열 번호 → 새 값이고 다른 결정과 함께 남는다.
+ * accept 는 본 문제만 통과시킨다. 날짜를 그대로 넣기로 해도 중복 의심은 따로 다시 묻는다.
+ */
+export interface Decision { drop?: boolean; accept?: ReviewType[]; edits?: Record<number, string> }
 export type Decisions = Record<string, Decision>;
 
 export interface MergeResult {

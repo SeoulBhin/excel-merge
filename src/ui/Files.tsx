@@ -42,7 +42,7 @@ export function Files({ sources, busy, onAdd, onDemo, onChange, onNext }: Props)
                         onChange={(e) => change(s.sheet.id, { table: toTable(s.sheet, Math.max(0, Math.floor(+e.target.value))) })} />
                     </td>
                     <td className="num">{s.table.rows.length.toLocaleString()}</td>
-                    <td className="found">{s.table.headers.join(', ')}{s.table.notes.map((n) => <small key={n}>{n}</small>)}</td>
+                    <td className={`found${s.table.uncertain ? ' guess' : ''}`}>{s.table.headers.join(', ')}{s.table.notes.map((n) => <small key={n}>{n}</small>)}</td>
                     <td><button className="plain" aria-label={`${s.sheet.file} ${s.sheet.sheet} 목록에서 빼기`} onClick={() => onChange(sources.filter((x) => x !== s))}>빼기</button></td>
                   </tr>
                 ))}

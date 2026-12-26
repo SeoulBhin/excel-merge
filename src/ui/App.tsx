@@ -171,7 +171,7 @@ export function App() {
         {step === 3 && result && plan && (
           <Review result={result} plan={plan} decisions={decisions} onDecide={decide} onNext={() => setStep(4)}
             onDateOrder={(name, dateOrder) => {
-              const p = { ...plan, columns: plan.columns.map((c) => (c.name === name ? { ...c, dateOrder: { ...c.dateOrder, ...dateOrder } } : c)) };
+              const p = { ...plan, columns: plan.columns.map((c) => (c.name === name ? { ...c, dateOrder } : c)) };
               setPlan(p); void mergeNow(p, decisions, false);
             }} />
         )}

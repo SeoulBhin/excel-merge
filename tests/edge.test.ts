@@ -99,10 +99,10 @@ test('결정: 고치기·그대로 넣기·빼기', () => {
     return [r.rows.length, r.review.length, r.dropped.length];
   };
   expect(run({})).toEqual([4, 4, 0]);
-  expect(run({ 5: { action: 'keep' }, 6: { action: 'edit', edits: { 1: '2026-01-05' } } })).toEqual([6, 2, 0]);
-  expect(run({ 6: { action: 'edit', edits: { 1: '모름' } } })).toEqual([4, 4, 0]);
-  expect(run({ 9: { action: 'drop' } })).toEqual([5, 2, 1]); // 하나를 빼면 남은 하나는 저절로 결과로
-  expect(run({ 9: { action: 'edit', edits: { 2: '7' } } })).toEqual([5, 2, 0]); // 같게 고치면 완전 일치 → 중복 제거
+  expect(run({ 5: { accept: ['value'] }, 6: { edits: { 1: '2026-01-05' } } })).toEqual([6, 2, 0]);
+  expect(run({ 6: { edits: { 1: '모름' } } })).toEqual([4, 4, 0]);
+  expect(run({ 9: { drop: true } })).toEqual([5, 2, 1]); // 하나를 빼면 남은 하나는 저절로 결과로
+  expect(run({ 9: { edits: { 2: '7' } } })).toEqual([5, 2, 0]); // 같게 고치면 완전 일치 → 중복 제거
 });
 
 test('결과에서 뺀 열이 다르면 같은 행으로 보지 않는다', () => {
@@ -137,4 +137,111 @@ test('두 자리 연도 순서를 정해도 3/4/2026 은 그대로 확인할 행
   const run = (dateOrder: object) => { plan.columns[0].dateOrder = dateOrder; const r = merge([t], plan); return [r.rows.map((x) => show(x.cells[0])), r.review.length]; };
   expect(run({ short: 'ymd' })).toEqual([['2026-01-01', '2026-01-02', '2026-12-01'], 1]);
   expect(run({ long: 'mdy' })).toEqual([['2026-01-01', '2026-01-02', '2026-03-04'], 1]);
+});
+
+// ── 독립 리뷰에서 나온 실제 사고들 ──
+const csv = (name: string, body: string) => toTable(readFile(name, new TextEncoder().encode(body))[0]);
+const sizes = (r: ReturnType<typeof merge>) => [r.rows.length, r.duplicates.length, r.review.length];
+
+test.each([
+  ['빈 열 이름', [['이름', '부서', null], ['김철수', '영업', '팀장'], ['이영희', '총무', '사원']], 1, 2],
+  ['겹친 열 이름', [['상품', '금액', '금액'], ['컵', 1, 2], ['책', 3, 4], ['펜', 5, 6], ['자', '품절', '미정']], 1, 4],
+  ['연도 열 이름', [['지점', 2024, 2025], ['강남', 1, 2], ['부산', 3, 4], ['대구', '폐점', '폐점']], 1, 3],
+  ['날짜 열 이름', [['지점', '2026-01-01', '2026-01-02'], ['강남', 1, 2], ['대구', '휴무', '휴무']], 0, 3],
+])('열 이름을 찾다가 데이터 행을 버리지 않는다: %s', (_, rows, header, n) => {
+  const t = table('a.xlsx', rows);
+  expect([t.headerRow, t.rows.length]).toEqual([header, n]);
+});
+
+test('고친 값은 뒤이은 "이 행만 남기기"에서도 남는다', () => {
+  const t = table('a.xlsx', [['주문번호', '주문일', '수량'], ['A1', '2026-01-01', 1], ['A2', '2026-01-02', 2], ['A3', '2026-01-03', 3], ['A4', '2026-01-04', 4], ['A5', '2026-01-05', 5], ['A5', '미정', 9]]);
+  const k = (n: number) => `${t.id}#${n}`;
+  const r = merge([t], propose([t]), { [k(7)]: { edits: { 1: '2026-01-08' }, accept: ['conflict'] }, [k(6)]: { drop: true } });
+  expect(text(r.rows.at(-1)!.cells)).toEqual(['A5', '2026-01-08', '9']);
+});
+
+test('날짜를 그대로 넣기로 해도 중복 의심은 다시 묻는다', () => {
+  const t = table('a.xlsx', [['주문번호', '주문일', '수량'], ...[1, 2, 3, 4, 5, 6, 7].map((n) => [`A${n}`, `2026-01-0${n}`, n]), ['A8', '미정', 9], ['A8', '미정', 5]]);
+  const plan = propose([t]), both = (accept: Decisions[string]['accept']) => ({ [`${t.id}#9`]: { accept }, [`${t.id}#10`]: { accept } });
+  expect(merge([t], plan, both(['value'])).review.map((x) => x.type)).toEqual(['conflict', 'conflict']);
+  expect(sizes(merge([t], plan, both(['value', 'conflict'])))).toEqual([9, 0, 0]);
+});
+
+test('합계로 보인 행을 넣어도 다른 문제는 다시 묻는다', () => {
+  const t = table('a.xlsx', [['주문일', '비고'], ['2026-01-01', ''], ['2026-01-02', ''], ['2026-01-03', ''], ['3/4/2026', '합계']]);
+  expect(merge([t], propose([t]), { [`${t.id}#5`]: { accept: ['total'] } }).review.map((x) => x.type)).toEqual(['value']);
+});
+
+test('접수번호가 다르면 다른 행이다', () => {
+  const a = table('a.xlsx', [['번호', '이름', '상품'], [1001, '김', '컵'], [1002, '김', '컵']]);
+  const b = table('b.xlsx', [['번호', '이름', '상품'], [1003, '김', '컵'], [1004, '이', '책']]);
+  expect(sizes(merge([a], propose([a])))).toEqual([2, 0, 0]);
+  expect(sizes(merge([a, b], propose([a, b])))).toEqual([4, 0, 0]);
+  const one = table('c.xlsx', [['번호', '이름'], [1, '김'], [2, '김']]), two = table('d.xlsx', [['번호', '이름'], [1, '이'], [2, '박']]);
+  expect(sizes(merge([one, two], propose([one, two])))).toEqual([4, 0, 0]);
+});
+
+test.each([['500①', '확인'], ['300²', '확인'], ['0012', '확인'], ['2026.10', '확인']])('숫자 열의 %s 는 고치지 않는다', (v, want) => {
+  const t = table('a.xlsx', [['금액', '이름'], [1, 'a'], [2, 'b'], [3, 'c'], [v, '대상']]);
+  const plan = propose([t]);
+  plan.columns[0].kind = 'number'; plan.keyColumn = null;
+  expect(merge([t], plan).review.length ? '확인' : '고침').toBe(want);
+});
+test('각주가 붙은 날짜도 고치지 않는다', () => expect(one('주문일', dates, '2026-12-1①')).toBe('확인'));
+
+test('번호·코드·연.월 열은 있는 그대로 둔다', () => {
+  const t = table('a.xlsx', [['접수번호', '상품코드', '정산월'], ['2026-1-5', '0311234567', '2026.10'], ['2026-2-30', '0311234568', '2026.1']]);
+  expect(merge([t], propose([t])).rows.map((r) => text(r.cells))).toEqual([['2026-1-5', '0311234567', '2026.10'], ['2026-2-30', '0311234568', '2026.1']]);
+});
+
+test.each(['강남 요약', '강남 소계', '합계(원)', '12월 합계', 'Grand Total', '총 합계 :'])('%s 줄은 확인할 행으로', (v) => {
+  const t = table('a.xlsx', [['지점', '금액'], ['강남', 1], ['부산', 2], [v, 3]]);
+  expect(sizes(merge([t], propose([t])))).toEqual([2, 0, 1]);
+});
+
+test('글자로 적힌 금액이 병합돼 있어도 채우지 않는다', () => {
+  const t = table('a.xlsx', [['이름', '금액'], ['가', '30,000원'], ['나', null]], (ws) => { ws['!merges'] = [XLSX.utils.decode_range('B2:B3')]; });
+  expect(t.rows[1].cells[1]).toBe(null);
+});
+
+test('CSV: 칸 안의 다른 기호와 안 닫힌 따옴표가 행을 망가뜨리지 않는다', () => {
+  const a = csv('a.csv', '이름,옵션,금액\n가,빨강;L;면;긴팔,1\n나,파랑;M;면;반팔,2\n');
+  expect([a.headers, a.rows.length]).toEqual([['이름', '옵션', '금액'], 2]);
+  const b = csv('b.csv', '이름,상품,금액\r\n가,"27인치 모니터,100\r\n나,"책, 두 권",200\r\n다,"그는 ""네""라고\n했다",300\r\n');
+  expect(b.rows.map((r) => r.cells)).toEqual([['가', '"27인치 모니터', '100'], ['나', '책, 두 권', '200'], ['다', '그는 "네"라고\n했다', '300']]);
+  expect(b.notes.join()).toContain('따옴표 1개');
+  expect(csv('c.csv', '이름\t금액\n가\t1,000\n나\t2,000\n').headers).toEqual(['이름', '금액']);
+});
+
+test('0을 채워 보여 주는 우편번호는 보이는 대로 읽는다', () => {
+  const t = table('a.xlsx', [['우편번호', '이름'], [6236, '가']], (ws) => { ws.A2.z = '00000'; });
+  expect(t.rows[0].cells[0]).toBe('06236');
+});
+
+test('제목에 적힌 천원 단위를 원 단위와 섞지 않는다', () => {
+  const a = table('a.xlsx', [['매출 현황 (단위: 천원)'], ['지점', '금액'], ['강남', 100], ['부산', 200]]);
+  const b = table('b.xlsx', [['지점', '금액'], ['대구', 100000], ['인천', 200000]]);
+  expect(a.uncertain).toBe(true);
+  expect(pairs([a, b])).toEqual([['지점', 2], ['금액(천원)', 1], ['금액', 1]]);
+});
+
+test('완전 중복이 많아도 주문번호 충돌을 찾는다', () => {
+  const rows = (from: number, tweak?: unknown[]) => [['주문번호', '수량'], ...[0, 1, 2, 3, 4].map((i) => [`A${from + i}`, from + i]), ...(tweak ? [tweak] : [])];
+  const a = table('a.xlsx', rows(1)), b = table('b.xlsx', rows(1, ['A5', 999]));
+  expect(sizes(merge([a, b], propose([a, b])))).toEqual([4, 5, 2]);
+});
+
+test('충돌한 행을 모두 빼도 이미 지운 중복이 되살아나지 않는다', () => {
+  const t = table('a.xlsx', [['주문번호', '수량'], ['A1', 1], ['A2', 2], ['A3', 3], ['A4', 4], ['A5', 5], ['A5', 6], ['A5', 5]]);
+  const r = merge([t], propose([t]), { [`${t.id}#6`]: { drop: true }, [`${t.id}#7`]: { drop: true } });
+  expect([...sizes(r), r.dropped.length]).toEqual([4, 1, 0, 2]);
+});
+
+test('이름 없는 열끼리는 추정한 짝으로 표시한다', () => {
+  const a = table('a.xlsx', [['이름', '나이', null], ['가', 1, '서울'], ['나', 2, '부산']]), b = table('b.xlsx', [['이름', '나이', null], ['다', 3, '대구'], ['라', 4, '인천']]);
+  expect(propose([a, b]).columns[2].sources[1].match).toBe('shape');
+});
+
+test('두 열짜리 표에서 윗줄을 건너뛰면 확인을 부탁한다', () => {
+  expect(table('a.xlsx', [['이름', null], ['가', '서울'], ['나', '부산']]).uncertain).toBe(true);
 });

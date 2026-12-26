@@ -1,4 +1,5 @@
-import { clean, isBlank, isDate, show, trim } from './clean';
+import { YEAR_MONTH, clean, isBlank, isDate, show, trim } from './clean';
+import { UNNAMED } from './table';
 import type { Cell, Kind, Match, Plan, PlanColumn, Recipe, Table } from './types';
 
 const HARMLESS_UNIT = /[([](원|개|명|건|krw|₩|필수|선택|\*)[)\]]/gi;
@@ -25,7 +26,7 @@ const SYNONYMS = [
 ].map((g) => new Set(g.split(' ')));
 const GENERIC_DATE = new Set(['날짜', '일자', '일시', 'date']);
 const SEQUENCE = new Set(['번호', '순번', '연번', 'no', '#', '순서']);
-const ID_LIKE = /번호|코드|우편|아이디|sku|id$|no$/;
+const ID_LIKE = /번호|코드|우편|아이디|사번|학번|sku|id$|no$|연도|년도|year$/;
 const PHONE_LIKE = /전화|연락처|휴대|핸드폰|^hp$|phone|mobile|^tel|팩스|fax/;
 
 interface Profile { kind: Kind; filled: number; email: boolean }
@@ -40,6 +41,7 @@ function profile(header: string, values: Cell[]): Profile {
   if (!n) return make('text');
 
   const phoneName = PHONE_LIKE.test(h);
+  if (ID_LIKE.test(h) && !phoneName) return make('text'); // 접수번호 2026-1-5 를 날짜로 고치지 않는다
   if (share((c) => clean(c, 'phone').ok && (phoneName || /^\s*[0+]/.test(show(c)))) >= 0.7) return make('phone');
   const dateName = /일$|일자|날짜|일시|date/.test(h);
   const dateish = (c: Cell) => {
@@ -51,8 +53,8 @@ function profile(header: string, values: Cell[]): Profile {
     return r.ok || /연도|순서|달력/.test(r.reason);
   };
   if (share(dateish) >= 0.7) return make('date');
-  const leadingZero = filled.some((c) => typeof c === 'string' && /^\s*0\d/.test(c));
-  if (!ID_LIKE.test(h) && !leadingZero && share((c) => clean(c, 'number').ok) >= 0.7) return make('number');
+  const code = filled.some((c) => typeof c === 'string' && (/^\s*0\d/.test(c) || YEAR_MONTH.test(c)));
+  if (!code && share((c) => clean(c, 'number').ok) >= 0.7) return make('number');
   return make('text');
 }
 
@@ -88,6 +90,7 @@ export function propose(tables: Table[], recipe?: Recipe): Plan {
           test(m.p) && test(d.profile) && mine.filter((x) => test(x.p)).length === 1 && drafts.filter((x) => test(x.profile)).length === 1;
         const match: Match | null =
           d.aliases.has(m.n) ? 'recipe'
+          : m.h.startsWith(UNNAMED) ? (compatible && names.includes(m.n) ? 'shape' : null)
           : names.includes(m.n) ? 'same'
           : !compatible ? null
           : names.some((x) => SYNONYMS.some((g) => g.has(x) && g.has(m.n))) ? 'synonym'
@@ -127,9 +130,9 @@ export function propose(tables: Table[], recipe?: Recipe): Plan {
       out.name = [...count].sort((a, b) => b[1] - a[1] || d.names.indexOf(a[0]) - d.names.indexOf(b[0]))[0][0];
       out.kind = profile(d.names.join(''), valuesOf(d)).kind;
     }
-    const sequence = SEQUENCE.has(norm(out.name)) && d.sources.every((s) => {
+    const sequence = out.sources.length > 1 && SEQUENCE.has(norm(out.name)) && d.sources.every((s) => {
       const v = column(byId.get(s.table)!, s.col).filter((c) => !isBlank(c));
-      return v.length > 1 && v.every((c, i) => Number(show(c)) === Number(show(v[0])) + i);
+      return v.length > 1 && v.every((c, i) => Number(show(c)) === i + 1);
     });
     if (sequence) { out.sequence = true; if (!d.fixed) out.use = false; }
     return out;
@@ -142,16 +145,29 @@ export function propose(tables: Table[], recipe?: Recipe): Plan {
     for (let i = 2; seen.has(c.name); i++) c.name = `${base} (${i})`;
     seen.add(c.name);
   }
-  return { columns, keyColumn: proposeKey(columns, valuesOf, tables, recipe) };
+  return { columns, keyColumn: proposeKey(columns, tables, recipe) };
 }
 
-function proposeKey(columns: PlanColumn[], valuesOf: (c: PlanColumn) => Cell[], tables: Table[], recipe?: Recipe): string | null {
+function proposeKey(columns: PlanColumn[], tables: Table[], recipe?: Recipe): string | null {
   if (recipe) return columns.find((c) => c.name === recipe.keyColumn && c.use)?.id ?? null;
-  const total = tables.reduce((n, t) => n + t.rows.length, 0);
-  const good = columns.filter((c) => {
-    if (!c.use || !(c.kind === 'phone' || (c.kind === 'text' && /번호|코드|id$|이메일|메일|email/.test(norm(c.name))))) return false;
-    const v = valuesOf(c).filter((x) => !isBlank(x)).map((x) => { const r = clean(x, c.kind); return show(r.ok ? r.value : x); });
-    return total > 1 && v.length >= total * 0.8 && new Set(v).size >= v.length * 0.85;
+  // 완전히 같은 행은 어차피 하나로 줄어드니 빼고 센다
+  const used = columns.filter((c) => c.use);
+  const rows = new Map<string, string[]>();
+  for (const t of tables) {
+    const cols = used.map((c) => c.sources.find((s) => s.table === t.id)?.col ?? -1);
+    for (const r of t.rows) {
+      const cells = cols.map((c, i) => {
+        const raw = c < 0 ? null : r.cells[c];
+        const res = clean(raw, used[i].kind);
+        return show(res.ok ? res.value : raw);
+      });
+      rows.set(JSON.stringify(cells), cells);
+    }
+  }
+  const good = used.filter((c, i) => {
+    if (!(c.kind === 'phone' || (c.kind === 'text' && /번호|코드|id$|이메일|메일|email/.test(norm(c.name))))) return false;
+    const v = [...rows.values()].map((r) => r[i]).filter(Boolean);
+    return rows.size > 1 && v.length >= rows.size * 0.8 && new Set(v).size >= v.length * 0.8;
   });
   return (good.find((c) => c.kind === 'text') ?? good[0])?.id ?? null;
 }

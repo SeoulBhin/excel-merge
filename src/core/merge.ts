@@ -1,8 +1,9 @@
 import { clean, isBlank, show, trim } from './clean';
 import type { Cell, Change, Decisions, MergeResult, OutRow, Plan, Progress, ReviewRow, Table } from './types';
 
-const TOTAL = /^(합계|총계|소계|총합|총합계|누계|계|total|subtotal|sum|grandtotal)[:：]?$/i;
-const isTotal = (cells: Cell[]) => cells.some((c) => typeof c === 'string' && TOTAL.test(c.replace(/\s/g, '')));
+const TOTAL = /^(계|sum|.{0,15}(합계|총계|소계|총합|누계|요약|total))$/i;
+const isTotal = (cells: Cell[]) =>
+  cells.some((c) => typeof c === 'string' && c.length < 40 && TOTAL.test(c.replace(/\([^)]*\)|[\s:：]/g, '')));
 
 /**
  * 표들을 계획대로 합치고 정리한다.
@@ -14,23 +15,24 @@ export function merge(tables: Table[], plan: Plan, decisions: Decisions = {}, on
   const inputRows = tables.reduce((n, t) => n + t.rows.length, 0);
   const review: ReviewRow[] = [], dropped: OutRow[] = [];
   const changes = new Map<string, Change[]>();
-  let ready: { row: OutRow; identity: string }[] = [];
+  const sequence = plan.columns.filter((c) => c.sequence);
+  let ready: { row: OutRow; identity: string; number: string; drop: boolean }[] = [];
   let done = 0;
 
   for (const t of tables) {
     const at = (c: Plan['columns'][number]) => c.sources.find((s) => s.table === t.id)?.col ?? -1;
-    const cols = used.map(at), rest = unused.map(at);
+    const cols = used.map(at), rest = unused.map(at), numbered = sequence.map(at);
     for (const r of t.rows) {
       const key = `${t.id}#${r.row}`;
       const origin = { table: t.id, file: t.file, sheet: t.sheet, row: r.row };
-      const decision = decisions[key];
+      const { drop = false, accept = [], edits = {} } = decisions[key] ?? {};
       const raw = cols.map((c) => (c < 0 ? null : r.cells[c]));
       const out: OutRow = { key, origin, cells: [], changed: [] };
       const problems: ReviewRow['problems'] = [];
       const log: Change[] = [];
       raw.forEach((before, i) => {
-        const edited = decision?.action === 'edit' && decision.edits && i in decision.edits;
-        const res = clean(edited ? decision!.edits![i] : before, used[i].kind, used[i].dateOrder);
+        const edited = i in edits;
+        const res = clean(edited ? edits[i] : before, used[i].kind, used[i].dateOrder);
         const after = res.ok ? res.value : typeof before === 'string' ? trim(before) : before;
         if (!res.ok) problems.push({ col: i, reason: res.reason });
         out.cells.push(after);
@@ -40,22 +42,30 @@ export function merge(tables: Table[], plan: Plan, decisions: Decisions = {}, on
         }
       });
       changes.set(key, log);
-      if (decision?.action === 'drop') dropped.push(out);
-      else if (!decision && isTotal(r.cells)) review.push({ ...out, type: 'total', problems: [{ col: -1, reason: '합계 줄로 보임' }] });
-      else if (problems.length && decision?.action !== 'keep') review.push({ ...out, type: 'value', problems });
-      else ready.push({ row: out, identity: JSON.stringify([out.cells.map(show), rest.map((c) => (c < 0 ? '' : trim(show(r.cells[c]))))]) });
+      const text = (c: number) => (c < 0 ? '' : trim(show(r.cells[c])));
+      if (!drop && !accept.includes('total') && isTotal(r.cells)) review.push({ ...out, type: 'total', problems: [{ col: -1, reason: '합계 줄로 보임' }] });
+      else if (!drop && !accept.includes('value') && problems.length) review.push({ ...out, type: 'value', problems });
+      else ready.push({ row: out, drop, identity: JSON.stringify([out.cells.map(show), rest.map(text)]), number: numbered.map(text).join() });
       if (++done % 2000 === 0) onProgress('값 정리', done, inputRows);
     }
   }
   onProgress('값 정리', inputRows, inputRows);
 
-  const first = new Map<string, OutRow>();
+  const first = new Map<string, typeof ready>();
   const duplicates: MergeResult['duplicates'] = [];
-  ready = ready.filter(({ row, identity }) => {
-    const seen = first.get(identity);
-    if (seen) { duplicates.push({ row, sameAs: seen.origin }); return false; }
-    first.set(identity, row);
-    return true;
+  ready = ready.filter((x) => {
+    const seen = first.get(x.identity) ?? [];
+    first.set(x.identity, [...seen, x]);
+    if (x.drop) { dropped.push(x.row); return false; }
+    const same = seen.find((y) =>
+      // 한 파일 안에서 줄 번호가 다르면 서로 다른 행이다
+      (y.row.origin.table !== x.row.origin.table || y.number === x.number) &&
+      // 사람이 하나를 빼고 다른 하나를 넣기로 했으면 그대로 따른다
+      !(y.drop && decisions[x.row.key]?.accept));
+    if (!same) return true;
+    first.set(x.identity, seen);
+    duplicates.push({ row: x.row, sameAs: same.row.origin });
+    return false;
   });
   onProgress('중복 찾기', 1, 1);
 
@@ -71,10 +81,10 @@ export function merge(tables: Table[], plan: Plan, decisions: Decisions = {}, on
     }
     const held = new Set<string>();
     for (const [value, g] of groups) {
-      if (g.length < 2) continue;
+      // 한 행이라도 새로 끼면 묶음 전체를 다시 보여 준다
+      if (g.length < 2 || g.every((r) => decisions[r.key]?.accept?.includes('conflict'))) continue;
       const differ = used.map((_, i) => i).filter((i) => new Set(g.map((r) => show(r.cells[i]))).size > 1);
       for (const r of g) {
-        if (decisions[r.key]?.action === 'keep') continue;
         held.add(r.key);
         const reason = `${used[k].name}가 같은데 이 칸이 다름`;
         review.push({

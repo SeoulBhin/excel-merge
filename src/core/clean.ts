@@ -4,7 +4,10 @@ export type Cleaned = { ok: true; value: Cell; rule?: string } | { ok: false; re
 
 const EDGE = /^[\s\u00a0\u200b\ufeff]+|[\s\u00a0\u200b\ufeff]+$/g;
 export const trim = (s: string) => s.replace(EDGE, '');
-const nfkc = (s: string) => trim(s.normalize('NFKC'));
+/** 전각 글자만 반각으로. NFKC 는 500① 을 5001 로 바꿔 버려서 쓰지 않는다 */
+const halfWidth = (s: string) =>
+  trim(s.replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\uffe6/g, '₩').replace(/\u3000/g, ' '));
+export const YEAR_MONTH = /^\s*(19|20)\d\d\.(0[1-9]|1[0-2])\s*$/;
 export const isDate = (c: Cell): c is DateCell => typeof c === 'object' && c !== null;
 export const isBlank = (c: Cell) => c === null || (typeof c === 'string' && trim(c) === '');
 export const show = (c: Cell): string =>
@@ -37,7 +40,7 @@ function cleanTime(s: string): string | null {
 
 function cleanDate(cell: Cell, order?: DateOrder): Cleaned {
   if (isDate(cell)) return { ok: true, value: cell };
-  const s = nfkc(show(cell));
+  const s = halfWidth(show(cell));
   const bad = '날짜로 읽을 수 없음';
   const done = (date: string | null, time = ''): Cleaned => {
     if (!date) return fail('달력에 없는 날짜');
@@ -82,7 +85,9 @@ function cleanDate(cell: Cell, order?: DateOrder): Cleaned {
 
 function cleanNumber(cell: Cell): Cleaned {
   if (typeof cell === 'number') return { ok: true, value: cell };
-  const s = nfkc(show(cell));
+  const s = halfWidth(show(cell));
+  if (/^[-+]?0\d/.test(s)) return fail('앞자리 0이 있어 번호로 보임');
+  if (YEAR_MONTH.test(s)) return fail('연.월로 보임');
   const m = /^([-+]?)\s*(?:₩|\\|krw)?\s*([-+]?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:원|krw|개|명|건|회)?$/i.exec(s);
   if (!m || (m[1] && m[2])) return fail('숫자로 읽을 수 없음');
   const digits = m[3].replace(/,/g, '');
@@ -92,7 +97,7 @@ function cleanNumber(cell: Cell): Cleaned {
 }
 
 function cleanPhone(cell: Cell): Cleaned {
-  const s = nfkc(show(cell));
+  const s = halfWidth(show(cell));
   const bad = '전화번호 자릿수가 맞지 않음';
   if (!/^\+?[\d\s\-.()]+$/.test(s)) return fail('전화번호로 읽을 수 없음');
   let d = s.replace(/\D/g, '');
