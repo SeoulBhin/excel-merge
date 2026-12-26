@@ -63,10 +63,15 @@ export function Review({ result: r, plan, decisions, onDecide, onDateOrder, onNe
             </div>
             <div className="scroll">
               <table className="data">
-                <thead><tr><th>원본</th>{r.columns.map((c) => <th key={c.name}>{c.name}</th>)}<th /></tr></thead>
+                <thead><tr><th>처리</th><th>원본</th>{r.columns.map((c) => <th key={c.name}>{c.name}</th>)}</tr></thead>
                 <tbody>
                   {g.rows.slice(0, limit).map((x, n) => (
                     <tr key={x.key} className={conflict && n && g.rows[n - 1].group !== x.group ? 'split' : ''}>
+                      <td className="acts">
+                        {!total && <button disabled={!drafts[x.key]} onClick={() => fix(x)}>고쳐 넣기</button>}
+                        {conflict ? <button onClick={() => pick(x)}>이 행만 남기기</button> : <button onClick={() => all([x], 'keep')}>그대로 넣기</button>}
+                        <button onClick={() => all([x], 'drop')}>빼기</button>
+                      </td>
                       <td className="from">{x.origin.file} {x.origin.row}줄</td>
                       {x.cells.map((v, i) => {
                         const p = x.problems.find((y) => y.col === i);
@@ -80,11 +85,6 @@ export function Review({ result: r, plan, decisions, onDecide, onDateOrder, onNe
                           </td>
                         );
                       })}
-                      <td className="acts">
-                        {!total && <button disabled={!drafts[x.key]} onClick={() => fix(x)}>고쳐 넣기</button>}
-                        {conflict ? <button onClick={() => pick(x)}>이 행만 남기기</button> : <button onClick={() => all([x], 'keep')}>그대로 넣기</button>}
-                        <button onClick={() => all([x], 'drop')}>빼기</button>
-                      </td>
                     </tr>
                   ))}
                 </tbody>

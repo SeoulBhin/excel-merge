@@ -98,7 +98,7 @@ th { font-weight: 600; font-size: 13px; background: #eaeee9; white-space: nowrap
 .ask { background: var(--look); }
 .ask input { min-width: 110px; width: 100%; }
 .split td { border-top: 2px solid #b3beb7; }
-.data .acts { position: sticky; right: 0; background: var(--card); border-left: 1px solid var(--line); }
+.data .acts { position: sticky; left: 0; background: var(--card); border-right: 1px solid var(--line); }
 .acts button + button { margin-left: 6px; }
 .recipe { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 8px; display: grid; gap: 8px; }
 
@@ -109,6 +109,6 @@ th { font-weight: 600; font-size: 13px; background: #eaeee9; white-space: nowrap
   .log ol { max-height: 90px; }
   main { padding: 18px 16px; }
   .drop { padding: 60px 16px; }
-  .match .stick { position: static; }
+  .match .stick, .data .acts { position: static; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
