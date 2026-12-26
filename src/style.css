@@ -60,7 +60,12 @@ footer { position: sticky; bottom: 0; z-index: 5; background: var(--bg); padding
 .drop.small h2 { font-size: 16px; }
 .drop.over { border-color: var(--green); background: var(--green-soft); }
 
-.scroll { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.scroll {
+  overflow: auto; border: 1px solid var(--line); border-radius: 8px;
+  /* 옆에 더 있으면 그 쪽 가장자리에 그림자가 보인다 */
+  background: linear-gradient(to left, var(--card) 40%, #fff0) right / 48px 100% no-repeat local,
+    linear-gradient(to left, #1c242038, #1c242000) right / 18px 100% no-repeat scroll, var(--card);
+}
 .tall { max-height: calc(100vh - 300px); min-height: 220px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -96,7 +101,9 @@ th { font-weight: 600; font-size: 13px; background: #eaeee9; white-space: nowrap
 .empty { padding: 32px; text-align: center; }
 .group { display: grid; gap: 8px; }
 .ask { background: var(--look); }
-.ask input { min-width: 110px; width: 100%; }
+.ask input { width: 100%; min-width: 88px; max-width: 150px; field-sizing: content; }
+.group .from { white-space: normal; min-width: 92px; }
+.group .acts button { padding: 4px 8px; }
 .split td { border-top: 2px solid #b3beb7; }
 .data .acts { position: sticky; left: 0; background: var(--card); border-right: 1px solid var(--line); }
 .acts button + button { margin-left: 6px; }
